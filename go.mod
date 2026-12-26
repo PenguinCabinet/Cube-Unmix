@@ -3,9 +3,11 @@ module cube-unmix
 go 1.24.0
 
 require (
+	github.com/google/jsonschema-go v0.3.0
 	github.com/hajimehoshi/ebiten/v2 v2.8.8
 	github.com/modelcontextprotocol/go-sdk v1.2.0
 	golang.org/x/image v0.20.0
+	golang.org/x/time v0.12.0
 )
 
 require (
@@ -13,7 +15,6 @@ require (
 	github.com/ebitengine/hideconsole v1.0.0 // indirect
 	github.com/ebitengine/purego v0.8.0 // indirect
 	github.com/go-text/typesetting v0.2.0 // indirect
-	github.com/google/jsonschema-go v0.3.0 // indirect
 	github.com/jezek/xgb v1.1.1 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/oauth2 v0.30.0 // indirect

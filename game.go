@@ -2,6 +2,7 @@ package main
 
 import (
 	"math/rand/v2"
+	"strings"
 	"time"
 )
 
@@ -151,10 +152,11 @@ func (p position) scramble() []move {
 
 type animation struct {
 	move
-	Start    int64 `json:"start"`
-	Duration int64 `json:"duration"`
-	mixing   bool
-	end      time.Time
+	Start     int64 `json:"start"`
+	Duration  int64 `json:"duration"`
+	mixing    bool
+	end       time.Time
+	committed bool
 }
 
 type game struct {
@@ -166,12 +168,14 @@ type game struct {
 	success          bool
 	nextAt, deadline time.Time
 	count            int
-	revision         int
+	revision         int64
 }
 
 const challengeDuration = 5 * time.Minute
 
-func newGame() game { return game{screen: "title", motion: true, pieces: home} }
+func newGame() game {
+	return game{screen: "title", motion: true, pieces: home, revision: time.Now().UnixMilli()}
+}
 
 func (g *game) ready() bool {
 	return g.screen == "game" && g.active == nil && g.nextAt.IsZero()
@@ -232,24 +236,29 @@ func (g *game) advanceMix(now time.Time) {
 	if len(g.queue) > 0 {
 		next := g.queue[0]
 		g.queue = g.queue[1:]
-		g.active = &animation{next, now.UnixMilli(), 70, true, now.Add(70 * time.Millisecond)}
+		g.active = &animation{move: next, Start: now.UnixMilli(), Duration: 70, mixing: true, end: now.Add(70 * time.Millisecond)}
 	} else if g.mode == "timed" && g.deadline.IsZero() {
 		g.deadline = now.Add(challengeDuration)
 	}
 }
 
 func (g *game) play(index int, now time.Time) bool {
+	return g.startMove(index, now) != nil
+}
+
+func (g *game) startMove(index int, now time.Time) *animation {
 	if !g.ready() || index < 0 || index >= len(moves) {
-		return false
+		return nil
 	}
 	g.revision++
 	duration := 180 * time.Millisecond
 	if !g.motion {
 		duration = 0
 	}
-	g.active = &animation{moves[index], now.UnixMilli(), duration.Milliseconds(), false, now.Add(duration)}
+	active := &animation{move: moves[index], Start: now.UnixMilli(), Duration: duration.Milliseconds(), end: now.Add(duration)}
+	g.active = active
 	g.tick(now)
-	return true
+	return active
 }
 
 func (g *game) tick(now time.Time) {
@@ -261,6 +270,7 @@ func (g *game) tick(now time.Time) {
 		(!expired || (!active.mixing && active.end.Before(g.deadline))) {
 		g.active = nil
 		g.pieces.turn(active.move)
+		active.committed = true
 		if active.mixing {
 			g.advanceMix(now)
 		} else {
@@ -273,6 +283,7 @@ func (g *game) tick(now time.Time) {
 	}
 	if expired {
 		g.screen = "result"
+		g.revision++
 		g.active, g.queue, g.nextAt = nil, nil, time.Time{}
 		return
 	}
@@ -290,11 +301,74 @@ func (g *game) cube() *faceGrid {
 	return &grid
 }
 
-func (g *game) snapshot(now time.Time) map[string]any {
-	remaining := challengeDuration
-	if !g.deadline.IsZero() {
-		remaining = max(0, g.deadline.Sub(now))
+type cubeState struct {
+	Scene        string    `json:"scene" jsonschema:"Legacy scene: title or game; use screen for the precise view"`
+	Screen       string    `json:"screen" jsonschema:"Current view: title, settings, game, or result"`
+	Mode         string    `json:"mode" jsonschema:"free or timed during a game; empty before starting"`
+	Action       []string  `json:"action" jsonschema:"Available moves during play, or title actions on the title scene"`
+	SceneActions []string  `json:"scene_actions" jsonschema:"Available change_scene actions for the current screen"`
+	Cube         *faceGrid `json:"cube" jsonschema:"Current face colors as R,L,U,D,F,B arrays, null outside play"`
+	Ready        bool      `json:"ready" jsonschema:"True when a move can be submitted"`
+	Revision     int64     `json:"revision" jsonschema:"State version to send as expected_revision on the next move"`
+	Success      bool      `json:"success" jsonschema:"Whether the current cube has been solved"`
+	Motion       bool      `json:"motion"`
+	Count        int       `json:"count" jsonschema:"Number solved in the timed challenge"`
+	RemainingMS  int64     `json:"remaining_ms" jsonschema:"Time left in milliseconds in the timed challenge, otherwise zero"`
+	Facelets     string    `json:"facelets,omitempty" jsonschema:"54 row-major facelets in URFDLB order; letters are relative to current center colors"`
+	Move         string    `json:"move,omitempty" jsonschema:"Move committed by this call, if any"`
+}
+
+func (g *game) state(now time.Time) cubeState {
+	state := cubeState{
+		Scene: "title", Screen: g.screen, Mode: g.mode, Action: g.actions(), Cube: g.cube(),
+		Ready: g.ready(), Revision: g.revision, Success: g.success, Motion: g.motion, Count: g.count,
 	}
+	if g.screen == "title" {
+		state.SceneActions = titleActions
+	} else {
+		state.SceneActions = []string{"title"}
+		if g.mode == "free" && state.Ready {
+			state.SceneActions = append(state.SceneActions, "reset")
+		}
+	}
+	if g.mode == "timed" {
+		state.RemainingMS = g.remaining(now).Milliseconds()
+	}
+	if state.Cube != nil {
+		state.Scene = "game"
+		state.Facelets = state.Cube.facelets()
+	}
+	return state
+}
+
+func (grid faceGrid) facelets() string {
+	const labels = "URFDLB"
+	order := [...]int{2, 0, 4, 3, 1, 5}
+	var center [6]byte
+	for i, side := range order {
+		center[grid[side][1][1]] = labels[i]
+	}
+	var result strings.Builder
+	result.Grow(54)
+	for _, side := range order {
+		for _, row := range grid[side] {
+			for _, color := range row {
+				result.WriteByte(center[color])
+			}
+		}
+	}
+	return result.String()
+}
+
+func (g *game) remaining(now time.Time) time.Duration {
+	if g.deadline.IsZero() {
+		return challengeDuration
+	}
+	return max(0, g.deadline.Sub(now))
+}
+
+func (g *game) snapshot(now time.Time) map[string]any {
+	remaining := g.remaining(now)
 	return map[string]any{
 		"screen": g.screen, "mode": g.mode, "motion": g.motion, "pieces": g.pieces,
 		"active": g.active, "success": g.success, "count": g.count, "remaining": remaining.Milliseconds(),

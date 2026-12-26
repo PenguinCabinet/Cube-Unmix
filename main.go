@@ -33,7 +33,10 @@ func run() error {
 		return err
 	}
 	defer listener.Close()
-	server := &http.Server{Handler: state.handler(), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{
+		Handler: state.handler(), ReadHeaderTimeout: 3 * time.Second,
+		ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second,
+	}
 	fmt.Println("Cube-Unmix HTTP:", "http://"+addr)
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		return server.Serve(listener)

@@ -49,9 +49,10 @@ type button struct {
 }
 
 type gesture struct {
-	x, y, revision int
-	button         ebiten.MouseButton
-	hit            *cubeHit
+	x, y     int
+	revision int64
+	button   ebiten.MouseButton
+	hit      *cubeHit
 }
 
 type window struct {
