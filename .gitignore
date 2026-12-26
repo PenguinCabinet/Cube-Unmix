@@ -33,6 +33,5 @@ go.work.sum
 # .idea/
 # .vscode/
 
-AGENT.md
 AGENT_backup.md
 .agents
