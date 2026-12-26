@@ -2,8 +2,10 @@
 
 import argparse
 import json
+import math
 import os
 import sys
+import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -76,7 +78,7 @@ def solve_one(base_url, state, plan_only):
     return state
 
 
-def solve(base_url, plan_only):
+def solve(base_url, plan_only, wait=1.0):
     state = request(base_url, "/cube?wait=true")
     if state["screen"] == "title" and not plan_only:
         state = request(base_url, "/scene?wait=true", {"action": "free"})
@@ -90,6 +92,10 @@ def solve(base_url, plan_only):
         state = solve_one(base_url, state, plan_only=False)
         if state["screen"] != "result":
             state = request(base_url, "/cube?wait=true")
+            if state["screen"] == "game" and state["mode"] == "timed" and state["ready"] and wait > 0:
+                delay = min(wait, state["remaining_ms"] / 1000)
+                time.sleep(delay)
+                state = request(base_url, "/cube?wait=true")
     print(f"時間終了: {state['count']} 個解けました")
 
 
@@ -98,9 +104,13 @@ def main():
     port = os.environ.get("CUBE_UNMIX_PORT", "38473")
     parser.add_argument("--url", default=f"http://127.0.0.1:{port}", help="Cube-Unmix HTTP base URL")
     parser.add_argument("--plan-only", action="store_true", help="Print the solution without playing moves")
+    parser.add_argument("--wait", type=float, default=1.0, metavar="SECONDS",
+                        help="Pause after each new timed puzzle becomes playable (default: 1 second)")
     args = parser.parse_args()
+    if not math.isfinite(args.wait) or args.wait < 0:
+        parser.error("--wait must be a finite, nonnegative number of seconds")
     try:
-        solve(args.url.rstrip("/"), args.plan_only)
+        solve(args.url.rstrip("/"), args.plan_only, args.wait)
     except (RuntimeError, ValueError, KeyError) as error:
         print(error, file=sys.stderr)
         return 1
