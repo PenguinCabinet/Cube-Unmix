@@ -5,6 +5,26 @@ import (
 	"time"
 )
 
+func TestIntersectCubeIncludesSeams(t *testing.T) {
+	direction := point{0, 0, -1}
+	for _, test := range []struct {
+		x    float64
+		want vector
+	}{
+		{x: .49, want: vector{0, 0, 1}},
+		{x: .50, want: vector{1, 0, 1}},
+		{x: 1.49, want: vector{1, 0, 1}},
+	} {
+		hit := intersectCube(point{test.x, 0, 8}, direction, 0)
+		if hit == nil || hit.layer != test.want || hit.normal != (point{0, 0, 1}) {
+			t.Errorf("x = %v: expected front-face layer %v, got %+v", test.x, test.want, hit)
+		}
+	}
+	if hit := intersectCube(point{1.51, 0, 8}, direction, 0); hit != nil {
+		t.Errorf("background drag should miss the cube, got %+v", hit)
+	}
+}
+
 func TestTimedRound(t *testing.T) {
 	g := newGame()
 	now := time.Unix(100, 0)

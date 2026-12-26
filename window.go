@@ -34,9 +34,12 @@ type projected struct{ x, y, depth float64 }
 type triangle struct {
 	screen [3]projected
 	shade  [3]byte
-	piece  int
-	normal point
+}
+
+type cubeHit struct {
 	center point
+	normal point
+	layer  vector
 }
 
 type button struct {
@@ -48,7 +51,7 @@ type button struct {
 type gesture struct {
 	x, y, revision int
 	button         ebiten.MouseButton
-	tile           *triangle
+	hit            *cubeHit
 }
 
 type window struct {
@@ -64,6 +67,9 @@ type window struct {
 	previousScreen       string
 	gesture              *gesture
 	project              func(point) projected
+	camera               point
+	ray                  func(float64, float64) point
+	cubeHeight           float64
 	triangles            []triangle
 }
 
@@ -168,8 +174,11 @@ func (w *window) Update() error {
 			}
 		}
 		if g.screen == "game" {
-			hit := w.pick(x, y)
-			if hit == nil || g.ready() {
+			hit := w.pickCube(x, y)
+			if !g.ready() && (hit != nil || w.overRenderedCube(x, y)) {
+				return nil
+			}
+			if w.ray != nil {
 				w.gesture = &gesture{x, y, g.revision, ebiten.MouseButtonLeft, hit}
 			}
 		}
@@ -190,10 +199,10 @@ func (w *window) Update() error {
 	if drag := w.gesture; drag != nil {
 		if inpututil.IsMouseButtonJustReleased(drag.button) {
 			w.gesture = nil
-			if drag.tile != nil && drag.revision == g.revision && g.ready() {
+			if drag.hit != nil && drag.revision == g.revision && g.ready() {
 				w.finishDrag(g, *drag, x, y, now)
 			}
-		} else if drag.tile == nil && ebiten.IsMouseButtonPressed(drag.button) {
+		} else if drag.hit == nil && ebiten.IsMouseButtonPressed(drag.button) {
 			w.orbit(float64(x-drag.x)*.008, float64(y-drag.y)*.008)
 			drag.x, drag.y = x, y
 		}
@@ -239,7 +248,7 @@ func (w *window) finishDrag(g *game, drag gesture, x, y int, now time.Time) {
 	if math.Hypot(dx, dy) < 9 {
 		return
 	}
-	hit := drag.tile
+	hit := drag.hit
 	origin := w.project(hit.center)
 	var spin point
 	best := 0.0
@@ -261,27 +270,59 @@ func (w *window) finishDrag(g *game, drag gesture, x, y int, now time.Time) {
 		}
 	}
 	for i, move := range moves {
-		if float64(move.Direction) == spin[move.Axis] && g.pieces[hit.piece].Position[move.Axis] == move.Layer {
+		if float64(move.Direction) == spin[move.Axis] && hit.layer[move.Axis] == move.Layer {
 			g.play(i, now)
 			return
 		}
 	}
 }
 
-func (w *window) pick(x, y int) *triangle {
-	var chosen *triangle
-	var nearest float32
-	for i := range w.triangles {
-		t := &w.triangles[i]
-		if depth := t.at(float64(x)+.5, float64(y)+.5); depth > nearest {
-			nearest, chosen = depth, t
-		}
-	}
-	if chosen == nil || chosen.piece < 0 {
+func (w *window) pickCube(x, y int) *cubeHit {
+	if w.ray == nil {
 		return nil
 	}
-	copy := *chosen
-	return &copy
+	return intersectCube(w.camera, w.ray(float64(x)+.5, float64(y)+.5), w.cubeHeight)
+}
+
+func intersectCube(origin, direction point, height float64) *cubeHit {
+	// The solved-position surface covers the body, stickers, and gaps between them.
+	const halfSize = 1.503
+	offset := point{0, height, 0}
+	origin = origin.sub(offset)
+	nearest := math.Inf(1)
+	var hit *cubeHit
+	for _, face := range faces {
+		axis := face.Axis
+		side := float64(face.Layer)
+		if direction[axis]*side >= 0 {
+			continue
+		}
+		distance := (side*halfSize - origin[axis]) / direction[axis]
+		if distance < 0 || distance >= nearest {
+			continue
+		}
+		position := origin.add(direction.mul(distance))
+		a, b := (axis+1)%3, (axis+2)%3
+		if math.Abs(position[a]) > halfSize || math.Abs(position[b]) > halfSize {
+			continue
+		}
+		layer := vector{}
+		layer[axis] = face.Layer
+		layer[a] = int(max(-1, min(1, math.Round(position[a]))))
+		layer[b] = int(max(-1, min(1, math.Round(position[b]))))
+		hit = &cubeHit{position.add(offset), fromVector(axes[axis]).mul(side), layer}
+		nearest = distance
+	}
+	return hit
+}
+
+func (w *window) overRenderedCube(x, y int) bool {
+	for _, triangle := range w.triangles {
+		if triangle.at(float64(x)+.5, float64(y)+.5) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Inverse camera depth is linear across a triangle in screen coordinates.
@@ -369,7 +410,7 @@ func (w *window) drawGame(dst *ebiten.Image, g game, now time.Time) {
 	if g.success {
 		w.label(dst, "成功", 58, 42, successY, accent, false)
 	}
-	hint := "色面をドラッグ：層を回す     ／     背景・右ドラッグ：視点を回す"
+	hint := "キューブをドラッグ：層を回す     ／     背景・右ドラッグ：視点を回す"
 	if !g.ready() && !g.success {
 		hint = "キューブを回転中"
 	}
@@ -413,6 +454,11 @@ func (w *window) drawCube(dst *ebiten.Image, g game, now time.Time) {
 	}
 	centerX := float64(w.width) * (.72 - .22*w.framing)
 	centerY := float64(w.height) * .46
+	w.camera = forward.mul(distance)
+	w.cubeHeight = bob
+	w.ray = func(x, y float64) point {
+		return forward.mul(-1).add(right.mul((x - centerX) / focal)).add(up.mul((centerY - y) / focal))
+	}
 	w.project = func(p point) projected {
 		depth := distance - p.dot(forward)
 		scale := focal / depth
@@ -449,7 +495,7 @@ func (w *window) drawCube(dst *ebiten.Image, g game, now time.Time) {
 		transform := func(p point) point {
 			return orientation[0].mul(p[0]).add(orientation[1].mul(p[1])).add(orientation[2].mul(p[2]))
 		}
-		w.addMesh(w.body, center, transform, point{.022, .030, .038}, forward.mul(distance), -1, point{})
+		w.addMesh(w.body, center, transform, point{.022, .030, .038}, w.camera)
 		for _, face := range faces {
 			if home[index].Position[face.Axis] != face.Layer {
 				continue
@@ -470,7 +516,7 @@ func (w *window) drawCube(dst *ebiten.Image, g game, now time.Time) {
 				return transform(p)
 			}
 			rgb := palette[face.Color].add(point{.008, .008, .008})
-			w.addMesh(w.sticker, tileCenter, tileTransform, rgb, forward.mul(distance), index, normal)
+			w.addMesh(w.sticker, tileCenter, tileTransform, rgb, w.camera)
 		}
 	}
 	w.rasterize(dst)
@@ -510,7 +556,7 @@ func (w *window) rasterize(dst *ebiten.Image) {
 	dst.DrawImage(w.surface, nil)
 }
 
-func (w *window) addMesh(m mesh, center point, transform func(point) point, rgb, camera point, piece int, surface point) {
+func (w *window) addMesh(m mesh, center point, transform func(point) point, rgb, camera point) {
 	light := point{.35, .9, .55}.unit()
 	for i := 0; i < len(m.indices); i += 3 {
 		a := center.add(transform(m.points[m.indices[i]]))
@@ -527,8 +573,6 @@ func (w *window) addMesh(m mesh, center point, transform func(point) point, rgb,
 			shade[channel] = byte(255 * min(1, 1.055*math.Pow(rgb[channel]*level, 1/2.4)-.055))
 		}
 		pa, pb, pc := w.project(a), w.project(b), w.project(c)
-		w.triangles = append(w.triangles, triangle{
-			[3]projected{pa, pb, pc}, shade, piece, surface, center,
-		})
+		w.triangles = append(w.triangles, triangle{[3]projected{pa, pb, pc}, shade})
 	}
 }
