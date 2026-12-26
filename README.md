@@ -1,5 +1,7 @@
 # Cube-Unmix
 
+![into](/img/AI_playing.gif)
+
 Go製の3×3キューブのシミュレーター。
 
 実装してあるゲームモードは下記のとおりです。
