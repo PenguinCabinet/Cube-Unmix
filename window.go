@@ -173,12 +173,8 @@ func (w *window) Update() error {
 				return nil
 			}
 		}
-		if g.screen == "game" {
-			hit := w.pickCube(x, y)
-			if !g.ready() && (hit != nil || w.overRenderedCube(x, y)) {
-				return nil
-			}
-			if w.ray != nil {
+		if g.ready() && !ebiten.IsMouseButtonPressed(ebiten.MouseButtonRight) {
+			if hit := w.pickCube(x, y); hit != nil {
 				w.gesture = &gesture{x, y, g.revision, ebiten.MouseButtonLeft, hit}
 			}
 		}
@@ -316,15 +312,6 @@ func intersectCube(origin, direction point, height float64) *cubeHit {
 	return hit
 }
 
-func (w *window) overRenderedCube(x, y int) bool {
-	for _, triangle := range w.triangles {
-		if triangle.at(float64(x)+.5, float64(y)+.5) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // Inverse camera depth is linear across a triangle in screen coordinates.
 func (t triangle) at(x, y float64) float32 {
 	a, b, c := t.screen[0], t.screen[1], t.screen[2]
@@ -410,7 +397,7 @@ func (w *window) drawGame(dst *ebiten.Image, g game, now time.Time) {
 	if g.success {
 		w.label(dst, "成功", 58, 42, successY, accent, false)
 	}
-	hint := "キューブをドラッグ：層を回す     ／     背景・右ドラッグ：視点を回す"
+	hint := "キューブを左ドラッグ：層を回す     ／     右ドラッグ：視点を回す"
 	if !g.ready() && !g.success {
 		hint = "キューブを回転中"
 	}
