@@ -2,6 +2,8 @@
 
 ![into](/img/AI_playing.gif)
 
+[ダウンロード(Download)](https://github.com/PenguinCabinet/Cube-Unmix/releases/latest)
+
 Go製の3×3キューブのシミュレーター。
 
 実装してあるゲームモードは下記のとおりです。
