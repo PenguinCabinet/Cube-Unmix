@@ -19,9 +19,8 @@ import (
 
 var (
 	paper   = color.RGBA{242, 245, 246, 255}
-	ink     = color.RGBA{27, 39, 41, 255}
+	ink     = color.RGBA{0, 0, 0, 255}
 	accent  = color.RGBA{0, 95, 73, 255}
-	muted   = color.RGBA{74, 90, 94, 255}
 	white   = color.RGBA{255, 255, 255, 255}
 	palette = [6]point{
 		{.69, .035, .065}, {.92, .22, .035}, {.84, .85, .88},
@@ -362,7 +361,7 @@ func (w *window) Draw(dst *ebiten.Image) {
 	for _, button := range w.buttons(g) {
 		fill, textColor := white, ink
 		if button.disabled {
-			fill, textColor = paper, muted
+			fill = paper
 		} else if image.Pt(x, y).In(button.rect) {
 			fill, textColor = color.RGBA{222, 239, 232, 255}, accent
 		}
@@ -399,13 +398,13 @@ func (w *window) drawMenu(dst *ebiten.Image, g game) {
 		if g.assisted {
 			division = "AI部門"
 		}
-		w.label(dst, division, 15, 42, mid+77, muted, false)
+		w.label(dst, division, 15, 42, mid+77, ink, false)
 	}
 }
 
 func (w *window) drawLeaderboard(dst *ebiten.Image, board *leaderboard) {
 	w.label(dst, "Leaderboard", 48, 42, 39, ink, true)
-	w.label(dst, "5分はや解きモード", 16, 44, 103, muted, false)
+	w.label(dst, "5分はや解きモード", 16, 44, 103, ink, false)
 	human, ai, err := board.ranked()
 	limit := max(1, min(10, (w.height-293)/29))
 	w.boardPages = max(1, (max(len(human), len(ai))+limit-1)/limit)
@@ -421,10 +420,10 @@ func (w *window) drawLeaderboard(dst *ebiten.Image, board *leaderboard) {
 	} {
 		x := column.x
 		w.label(dst, column.name, 25, x, 148, accent, false)
-		w.label(dst, "順位", 14, x, 197, muted, false)
-		w.label(dst, "解けた数", 14, x+63, 197, muted, false)
+		w.label(dst, "順位", 14, x, 197, ink, false)
+		w.label(dst, "解けた数", 14, x+63, 197, ink, false)
 		if len(column.records) == 0 {
-			w.label(dst, "記録はまだありません", 16, x, 229, muted, false)
+			w.label(dst, "記録はまだありません", 16, x, 229, ink, false)
 		}
 		for rank := start; rank < min(len(column.records), start+limit); rank++ {
 			entry := column.records[rank]
@@ -434,9 +433,9 @@ func (w *window) drawLeaderboard(dst *ebiten.Image, board *leaderboard) {
 			w.label(dst, fmt.Sprintf("%d 個", entry.Solved), 17, x+63, y, ink, false)
 		}
 	}
-	w.label(dst, fmt.Sprintf("%d / %d", w.boardPage+1, w.boardPages), 15, float64(w.width-273), float64(w.height-52), muted, true)
+	w.label(dst, fmt.Sprintf("%d / %d", w.boardPage+1, w.boardPages), 15, float64(w.width-273), float64(w.height-52), ink, true)
 	if err != nil {
-		w.label(dst, "ランキングを保存・読み込みできませんでした", 14, 44, float64(w.height-34), muted, false)
+		w.label(dst, "ランキングを保存・読み込みできませんでした", 14, 44, float64(w.height-34), ink, false)
 	}
 }
 
@@ -448,7 +447,7 @@ func (w *window) drawGame(dst *ebiten.Image, g game, now time.Time) {
 		remaining := g.remaining(now)
 		seconds := int(math.Ceil(remaining.Seconds()))
 		w.label(dst, fmt.Sprintf("%d:%02d", seconds/60, seconds%60), 55, 42, 61, ink, true)
-		w.label(dst, fmt.Sprintf("%d 個成功", g.count), 19, 49, 131, muted, false)
+		w.label(dst, fmt.Sprintf("%d 個成功", g.count), 19, 49, 131, ink, false)
 		successY = 157
 	}
 	w.label(dst, mode, 14, 42, 42, accent, false)
@@ -461,7 +460,7 @@ func (w *window) drawGame(dst *ebiten.Image, g game, now time.Time) {
 	}
 	face := &etext.GoTextFace{Source: w.font, Size: 15}
 	width, _ := etext.Measure(hint, face, 0)
-	w.label(dst, hint, 15, (float64(w.width)-width)/2, float64(w.height-48), muted, false)
+	w.label(dst, hint, 15, (float64(w.width)-width)/2, float64(w.height-48), ink, false)
 }
 
 func around(p point, axis int, angle float64) point {
