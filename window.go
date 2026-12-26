@@ -113,11 +113,11 @@ func (w *window) buttons(g game) []button {
 	edge := 42
 	switch g.screen {
 	case "title":
-		y := w.height/2 + 55
+		y := w.height/2 - 12
 		return []button{
-			{"free", "01    フリーモード       ↗", image.Rect(edge, y, edge+285, y+42), false},
-			{"timed", "02    5分はや解きモード       ↗", image.Rect(edge, y+49, edge+285, y+91), false},
-			{"settings", "03    設定       ↗", image.Rect(edge, y+98, edge+285, y+140), false},
+			{"free", "フリーモード", image.Rect(edge, y, edge+242, y+42), false},
+			{"timed", "5分はや解きモード", image.Rect(edge, y+49, edge+242, y+91), false},
+			{"settings", "設定", image.Rect(edge, y+98, edge+242, y+140), false},
 		}
 	case "game":
 		items := []button{{"title", "タイトルへ", image.Rect(w.width-154, edge, w.width-42, edge+42), false}}
@@ -340,27 +340,21 @@ func (w *window) drawMenu(dst *ebiten.Image, g game) {
 	mid := float64(w.height) / 2
 	switch g.screen {
 	case "title":
-		size := min(108.0, float64(w.width)*.115)
-		w.label(dst, "THE TWIST STUDIO     /     01–03", 14, 42, mid-2*size-23, accent, true)
-		w.label(dst, "Cube–", size, 36, mid-2*size-5, ink, true)
-		w.label(dst, "Unmix.", size, 36, mid-size-10, accent, true)
-		w.label(dst, "ひとひねりずつ、色をほどく。", 17, 42, mid+14, muted, false)
+		size := min(68.0, float64(w.width)*.075)
+		w.label(dst, "Cube-Unmix", size, 40, mid-size-36, ink, true)
 	case "settings":
-		w.label(dst, "CUBE–UNMIX     /     03", 14, 42, mid-112, accent, true)
 		w.label(dst, "設定", 56, 42, mid-91, ink, false)
 	case "result":
-		w.label(dst, "TIME UP     /     結果", 16, 42, mid-118, accent, false)
 		w.label(dst, "解けた数", 48, 42, mid-83, ink, false)
 		w.label(dst, fmt.Sprintf("%d 個", g.count), 76, 42, mid-5, accent, false)
 	}
-	w.label(dst, "CUBE–UNMIX   /   STUDY IN SIX COLORS", 12, float64(w.width-280), float64(w.height-25), muted, true)
 }
 
 func (w *window) drawGame(dst *ebiten.Image, g game, now time.Time) {
-	mode := "01   /   フリーモード"
+	mode := "フリーモード"
 	successY := 76.0
 	if g.mode == "timed" {
-		mode = "02   /   5分はや解きモード"
+		mode = "5分はや解きモード"
 		remaining := challengeDuration
 		if !g.deadline.IsZero() {
 			remaining = max(0, g.deadline.Sub(now))
