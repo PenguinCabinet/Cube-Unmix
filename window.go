@@ -206,8 +206,9 @@ func (w *window) Update() error {
 		key    ebiten.Key
 		dx, dy float64
 	}{
-		{ebiten.KeyArrowLeft, -.045, 0}, {ebiten.KeyArrowRight, .045, 0},
-		{ebiten.KeyArrowUp, 0, -.04}, {ebiten.KeyArrowDown, 0, .04},
+		// Keys move the viewpoint; dragging moves the visible surface with the pointer.
+		{ebiten.KeyArrowLeft, .045, 0}, {ebiten.KeyArrowRight, -.045, 0},
+		{ebiten.KeyArrowUp, 0, .04}, {ebiten.KeyArrowDown, 0, -.04},
 	} {
 		if ebiten.IsKeyPressed(arrow.key) {
 			w.orbit(arrow.dx, arrow.dy)
