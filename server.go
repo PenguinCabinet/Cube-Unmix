@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -18,6 +19,21 @@ import (
 type service struct {
 	mu   sync.Mutex
 	game game
+}
+
+func (s *service) runClock(ctx context.Context) {
+	ticker := time.NewTicker(15 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.mu.Lock()
+			s.game.tick(time.Now())
+			s.mu.Unlock()
+		}
+	}
 }
 
 type moveRequest struct {
@@ -147,10 +163,29 @@ func (s *service) handler() http.Handler {
 			return true
 		})
 	})
+	mux.HandleFunc("GET /leaderboard", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		board := s.game.leaderboard
+		s.mu.Unlock()
+		human, ai := []record{}, []record{}
+		if board != nil {
+			human, ai, _ = board.ranked()
+		}
+		writeJSON(w, 200, map[string][]record{"human": human, "ai": ai})
+	})
 	router := http.NewServeMux()
 	router.Handle("/mcp/v1/", http.StripPrefix("/mcp/v1", mux))
 	router.Handle("/", mux)
-	return router
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/mcp/v1") {
+		case "/scene", "/cube", "/settings", "/leaderboard":
+			s.mu.Lock()
+			s.game.tick(time.Now())
+			s.game.markAssisted()
+			s.mu.Unlock()
+		}
+		router.ServeHTTP(w, r)
+	})
 }
 
 func (s *service) mutate(w http.ResponseWriter, r *http.Request, action func(*game, time.Time) bool) {
@@ -163,6 +198,7 @@ func (s *service) mutate(w http.ResponseWriter, r *http.Request, action func(*ga
 		writeConflict(w, "scene_action_unavailable", "This action is unavailable on the current screen. Check get_scene before retrying.", state)
 		return
 	}
+	s.game.markAssisted()
 	if r.URL.Query().Get("wait") == "true" {
 		s.mu.Unlock()
 		s.waitFor(w, r, func(g *game) bool { return g.screen != "game" || g.ready() })

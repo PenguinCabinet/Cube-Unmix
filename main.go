@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -27,7 +28,16 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		return runMCP(context.Background(), addr)
 	}
+	dataDir := os.Getenv("CUBE_UNMIX_DATA_DIR")
+	if dataDir == "" {
+		configDir, err := os.UserConfigDir()
+		if err != nil {
+			return err
+		}
+		dataDir = filepath.Join(configDir, "Cube-Unmix")
+	}
 	state := &service{game: newGame()}
+	state.game.leaderboard = loadLeaderboard(filepath.Join(dataDir, "leaderboard.json"))
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -39,6 +49,9 @@ func run() error {
 	}
 	fmt.Println("Cube-Unmix HTTP:", "http://"+addr)
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go state.runClock(ctx)
 		return server.Serve(listener)
 	}
 	go func() {

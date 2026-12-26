@@ -9,7 +9,7 @@ import (
 type vector [3]int
 
 var axes = [3]vector{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
-var titleActions = []string{"free", "timed", "settings"}
+var titleActions = []string{"free", "timed", "settings", "leaderboard"}
 
 type face struct {
 	Name  string `json:"name"`
@@ -167,7 +167,10 @@ type game struct {
 	queue            []move
 	success          bool
 	nextAt, deadline time.Time
+	pausedAt         time.Time
 	count            int
+	assisted         bool
+	leaderboard      *leaderboard
 	revision         int64
 }
 
@@ -196,15 +199,15 @@ func (g *game) actions() []string {
 
 func (g *game) change(action string, now time.Time) bool {
 	if action == "title" {
-		motion, revision := g.motion, g.revision
+		motion, revision, board := g.motion, g.revision, g.leaderboard
 		*g = newGame()
-		g.motion, g.revision = motion, revision+1
+		g.motion, g.revision, g.leaderboard = motion, revision+1, board
 		return true
 	}
 	if g.screen == "title" {
 		switch action {
-		case "settings":
-			g.screen = "settings"
+		case "settings", "leaderboard":
+			g.screen = action
 			return true
 		case "free", "timed":
 			g.screen, g.mode = "game", action
@@ -255,6 +258,9 @@ func (g *game) startMove(index int, now time.Time) *animation {
 	if !g.motion {
 		duration = 0
 	}
+	if duration > 0 {
+		g.pause(now)
+	}
 	active := &animation{move: moves[index], Start: now.UnixMilli(), Duration: duration.Milliseconds(), end: now.Add(duration)}
 	g.active = active
 	g.tick(now)
@@ -265,9 +271,16 @@ func (g *game) tick(now time.Time) {
 	if g.screen != "game" {
 		return
 	}
-	expired := !g.deadline.IsZero() && !now.Before(g.deadline)
-	if active := g.active; active != nil && (!g.motion || !now.Before(active.end)) &&
-		(!expired || (!active.mixing && active.end.Before(g.deadline))) {
+	if !g.deadline.IsZero() && g.remaining(now) == 0 {
+		g.screen = "result"
+		g.revision++
+		g.active, g.queue, g.nextAt = nil, nil, time.Time{}
+		if g.leaderboard != nil {
+			g.leaderboard.add(record{Solved: g.count, Assisted: g.assisted, RecordedAt: now})
+		}
+		return
+	}
+	if active := g.active; active != nil && (!g.motion || !now.Before(active.end)) {
 		g.active = nil
 		g.pieces.turn(active.move)
 		active.committed = true
@@ -277,19 +290,30 @@ func (g *game) tick(now time.Time) {
 			g.success = g.pieces.solved()
 			if g.success && g.mode == "timed" {
 				g.count++
+				g.pause(now)
 				g.nextAt = now.Add(950 * time.Millisecond)
 			}
 		}
 	}
-	if expired {
-		g.screen = "result"
-		g.revision++
-		g.active, g.queue, g.nextAt = nil, nil, time.Time{}
-		return
-	}
 	if !g.nextAt.IsZero() && !now.Before(g.nextAt) {
 		g.nextAt = time.Time{}
 		g.mix(now)
+	}
+	if g.ready() && !g.pausedAt.IsZero() {
+		g.deadline = g.deadline.Add(now.Sub(g.pausedAt))
+		g.pausedAt = time.Time{}
+	}
+}
+
+func (g *game) pause(now time.Time) {
+	if !g.deadline.IsZero() && g.pausedAt.IsZero() {
+		g.pausedAt = now
+	}
+}
+
+func (g *game) markAssisted() {
+	if g.screen == "game" && g.mode == "timed" {
+		g.assisted = true
 	}
 }
 
@@ -303,7 +327,7 @@ func (g *game) cube() *faceGrid {
 
 type cubeState struct {
 	Scene        string    `json:"scene" jsonschema:"Legacy scene: title or game; use screen for the precise view"`
-	Screen       string    `json:"screen" jsonschema:"Current view: title, settings, game, or result"`
+	Screen       string    `json:"screen" jsonschema:"Current view: title, settings, leaderboard, game, or result"`
 	Mode         string    `json:"mode" jsonschema:"free or timed during a game; empty before starting"`
 	Action       []string  `json:"action" jsonschema:"Available moves during play, or title actions on the title scene"`
 	SceneActions []string  `json:"scene_actions" jsonschema:"Available change_scene actions for the current screen"`
@@ -313,6 +337,7 @@ type cubeState struct {
 	Success      bool      `json:"success" jsonschema:"Whether the current cube has been solved"`
 	Motion       bool      `json:"motion"`
 	Count        int       `json:"count" jsonschema:"Number solved in the timed challenge"`
+	Assisted     bool      `json:"assisted" jsonschema:"This timed run used HTTP or MCP and belongs in the AI leaderboard"`
 	RemainingMS  int64     `json:"remaining_ms" jsonschema:"Time left in milliseconds in the timed challenge, otherwise zero"`
 	Facelets     string    `json:"facelets,omitempty" jsonschema:"54 row-major facelets in URFDLB order; letters are relative to current center colors"`
 	Move         string    `json:"move,omitempty" jsonschema:"Move committed by this call, if any"`
@@ -321,7 +346,7 @@ type cubeState struct {
 func (g *game) state(now time.Time) cubeState {
 	state := cubeState{
 		Scene: "title", Screen: g.screen, Mode: g.mode, Action: g.actions(), Cube: g.cube(),
-		Ready: g.ready(), Revision: g.revision, Success: g.success, Motion: g.motion, Count: g.count,
+		Ready: g.ready(), Revision: g.revision, Success: g.success, Motion: g.motion, Count: g.count, Assisted: g.assisted,
 	}
 	if g.screen == "title" {
 		state.SceneActions = titleActions
@@ -363,6 +388,9 @@ func (grid faceGrid) facelets() string {
 func (g *game) remaining(now time.Time) time.Duration {
 	if g.deadline.IsZero() {
 		return challengeDuration
+	}
+	if !g.pausedAt.IsZero() {
+		now = g.pausedAt
 	}
 	return max(0, g.deadline.Sub(now))
 }

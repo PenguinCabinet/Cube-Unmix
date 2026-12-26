@@ -22,7 +22,7 @@ type cubeArguments struct {
 	Wait *bool `json:"wait,omitempty" jsonschema:"Defaults to true: wait up to four seconds for a playable cube. Set false to inspect an animation in progress."`
 }
 type sceneArguments struct {
-	Action string `json:"action" jsonschema:"One of free, timed, settings, title, reset"`
+	Action string `json:"action" jsonschema:"One of free, timed, settings, leaderboard, title, reset"`
 }
 type motionArguments struct {
 	Motion bool `json:"motion" jsonschema:"Whether cube movement is animated"`
@@ -118,7 +118,7 @@ func newMCP(addr string) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, args moveRequest) (*mcp.CallToolResult, cubeState, error) {
 			return call(ctx, "POST", "/cube?wait=true", args)
 		})
-	mcp.AddTool(server, tool("change_scene", "Change game screen", "Start free or timed play, open settings, return to title, or reset in free play. Starting or resetting waits until the scramble is playable.", mutation),
+	mcp.AddTool(server, tool("change_scene", "Change game screen", "Start free or timed play, open settings or leaderboard, return to title, or reset in free play. Starting or resetting waits until the scramble is playable. Using HTTP or MCP during a timed run places it in the AI division.", mutation),
 		func(ctx context.Context, _ *mcp.CallToolRequest, args sceneArguments) (*mcp.CallToolResult, cubeState, error) {
 			return call(ctx, "POST", "/scene?wait=true", args)
 		})

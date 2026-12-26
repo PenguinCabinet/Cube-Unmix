@@ -7,8 +7,9 @@
 | `GET /scene` | `scene`（`title` / `game`）、詳細な `screen`、利用可能な `action`、`cube` |
 | `GET /cube` | その時点の手のリストと色配置。タイトルでは両方 `null`、回転中の手のリストは `[]` |
 | `POST /cube` | `{"action":0}` のように一覧の **0始まり**のインデックスで一手を適用。誤ったインデックスは `400`、操作できない状態では `409` |
-| `POST /scene` | `{"action":"free"}` など。`free`、`timed`、`settings`、`title`、`reset` を画面に応じて使用 |
+| `POST /scene` | `{"action":"free"}` など。`free`、`timed`、`settings`、`leaderboard`、`title`、`reset` を画面に応じて使用 |
 | `POST /settings` | `{"motion":false}` でアニメーションを無効化 |
+| `GET /leaderboard` | 完走した5分はや解きの記録を `human` と `ai` に分けて取得 |
 
 `cube` は `[面][行][列]` の 6×3×3 配列。面と色番号は `R / L / U / D / F / B` の順（赤・オレンジ・白・黄・緑・青）。各面を外側から見た向きで格納する。上面の上端は背面側、下面の上端は正面側。
 
