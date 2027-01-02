@@ -34,7 +34,7 @@ def request(base_url, path, body=None):
         headers={"Accept": "application/json", "Content-Type": "application/json"},
     )
     try:
-        with urlopen(req, timeout=6) as response:
+        with urlopen(req, timeout=7) as response:
             return json.load(response)
     except HTTPError as error:
         details = error.read(8192).decode("utf-8", errors="replace")
@@ -83,7 +83,9 @@ def solve(base_url, plan_only, wait=1.0):
     if state["screen"] == "title" and not plan_only:
         state = request(base_url, "/scene?wait=true", {"action": "free"})
     if plan_only or state["mode"] != "timed":
-        solve_one(base_url, state, plan_only)
+        result = solve_one(base_url, state, plan_only)
+        if not plan_only and result["mode"] == "time_attack" and result.get("success"):
+            print(f"クリアタイム: {result['elapsed_ms'] / 1000:.3f} 秒")
         return
 
     while state["screen"] != "result":

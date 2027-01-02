@@ -131,6 +131,43 @@ func TestHTTPTimedStartIsAssisted(t *testing.T) {
 	}
 }
 
+func TestTimeAttack(t *testing.T) {
+	g := newGame()
+	g.leaderboard = loadLeaderboard(filepath.Join(t.TempDir(), "records.json"))
+	now := time.Unix(100, 0)
+	g.change("time_attack", now)
+	if g.ready() || !g.attackStart.IsZero() {
+		t.Fatal("countdown must follow the scramble")
+	}
+	for g.active != nil {
+		now = g.active.end
+		g.tick(now)
+	}
+	start := now.Add(3 * time.Second)
+	if g.attackStart != start || g.play(0, start.Add(-time.Millisecond)) {
+		t.Fatal("input was accepted during the countdown")
+	}
+	g.markAssisted()
+	g.tick(start)
+	g.pieces = home
+	g.pieces.turn(moves[0])
+	if !g.play(1, start.Add(time.Second)) {
+		t.Fatal("input was blocked after the countdown")
+	}
+	g.tick(start.Add(1250 * time.Millisecond))
+	if g.screen != "result" || g.elapsed(start.Add(time.Hour)) != 1180*time.Millisecond {
+		t.Fatal("the stopwatch did not stop at the end of the final rotation")
+	}
+	_, ai, err := g.leaderboard.rankedMode("time_attack")
+	if err != nil || len(ai) != 1 || ai[0].ElapsedMS != 1180 {
+		t.Fatalf("time attack record missing from AI division: %v, %v", ai, err)
+	}
+	human, ai, _ := g.leaderboard.ranked()
+	if len(human)+len(ai) != 0 {
+		t.Fatal("time attack record leaked into the five-minute ranking")
+	}
+}
+
 func TestInstantMovesAndReset(t *testing.T) {
 	g := newGame()
 	g.motion = false

@@ -13,6 +13,8 @@ import (
 )
 
 type record struct {
+	Mode              string    `json:"mode,omitempty"`
+	ElapsedMS         int64     `json:"elapsed_ms,omitempty"`
 	Solved            int       `json:"solved"`
 	Assisted          bool      `json:"assisted"`
 	RecordedAt        time.Time `json:"recorded_at"`
@@ -73,10 +75,17 @@ func (b *leaderboard) save() error {
 }
 
 func (b *leaderboard) ranked() (human, ai []record, err error) {
+	return b.rankedMode("timed")
+}
+
+func (b *leaderboard) rankedMode(mode string) (human, ai []record, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	human, ai = []record{}, []record{}
 	for _, entry := range b.records {
+		if (entry.Mode == "time_attack") != (mode == "time_attack") {
+			continue
+		}
 		entry.LegacyLastSolveMS = 0
 		if entry.Assisted {
 			ai = append(ai, entry)
@@ -85,13 +94,16 @@ func (b *leaderboard) ranked() (human, ai []record, err error) {
 		}
 	}
 	order := func(a, b record) int {
+		if mode == "time_attack" {
+			return cmp.Compare(a.ElapsedMS, b.ElapsedMS)
+		}
 		return cmp.Compare(b.Solved, a.Solved)
 	}
 	for _, division := range [][]record{human, ai} {
 		slices.SortStableFunc(division, order)
 		rank := 1
 		for i := range division {
-			if i > 0 && division[i-1].Solved != division[i].Solved {
+			if i > 0 && order(division[i-1], division[i]) != 0 {
 				rank = i + 1
 			}
 			division[i].Rank = rank

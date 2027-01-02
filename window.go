@@ -66,6 +66,7 @@ type window struct {
 	framing               float64
 	previousScreen        string
 	boardPage, boardPages int
+	boardMode             string
 	gesture               *gesture
 	project               func(point) projected
 	camera                point
@@ -124,8 +125,9 @@ func (w *window) buttons(g game) []button {
 		return []button{
 			{"free", "フリーモード", image.Rect(edge, y, edge+242, y+42), false},
 			{"timed", "5分はや解きモード", image.Rect(edge, y+49, edge+242, y+91), false},
-			{"settings", "設定", image.Rect(edge, y+98, edge+242, y+140), false},
-			{"leaderboard", "Leaderboard", image.Rect(edge, y+147, edge+242, y+189), false},
+			{"time_attack", "タイムアタック", image.Rect(edge, y+98, edge+242, y+140), false},
+			{"settings", "設定", image.Rect(edge, y+147, edge+242, y+189), false},
+			{"leaderboard", "Leaderboard", image.Rect(edge, y+196, edge+242, y+238), false},
 		}
 	case "game":
 		items := []button{{"title", "タイトルへ", image.Rect(w.width-154, edge, w.width-42, edge+42), false}}
@@ -147,6 +149,8 @@ func (w *window) buttons(g game) []button {
 	case "leaderboard":
 		return []button{
 			{"title", "タイトルへ", image.Rect(w.width-154, edge, w.width-42, edge+42), false},
+			{"board_timed", "5分はや解き", image.Rect(edge, 100, edge+142, 142), false},
+			{"board_attack", "タイムアタック", image.Rect(edge+150, 100, edge+292, 142), false},
 			{"board_prev", "前へ", image.Rect(w.width-206, w.height-64, w.width-128, w.height-22), w.boardPage == 0},
 			{"board_next", "次へ", image.Rect(w.width-120, w.height-64, w.width-42, w.height-22), w.boardPage+1 >= w.boardPages},
 		}
@@ -180,6 +184,10 @@ func (w *window) Update() error {
 						w.boardPage--
 					case "board_next":
 						w.boardPage++
+					case "board_timed":
+						w.boardMode, w.boardPage = "timed", 0
+					case "board_attack":
+						w.boardMode, w.boardPage = "time_attack", 0
 					default:
 						g.change(button.action, now)
 					}
@@ -360,7 +368,10 @@ func (w *window) Draw(dst *ebiten.Image) {
 	x, y := ebiten.CursorPosition()
 	for _, button := range w.buttons(g) {
 		fill, textColor := white, ink
-		if button.disabled {
+		if (button.action == "board_attack" && w.boardMode == "time_attack") ||
+			(button.action == "board_timed" && w.boardMode != "time_attack") {
+			fill, textColor = accent, white
+		} else if button.disabled {
 			fill = paper
 		} else if image.Pt(x, y).In(button.rect) {
 			fill, textColor = color.RGBA{222, 239, 232, 255}, accent
@@ -392,8 +403,13 @@ func (w *window) drawMenu(dst *ebiten.Image, g game) {
 	case "settings":
 		w.label(dst, "設定", 56, 42, mid-91, ink, false)
 	case "result":
-		w.label(dst, "解けたキューブの数", 32, 42, mid-71, ink, false)
-		w.label(dst, fmt.Sprintf("%d 個", g.count), 76, 42, mid-5, accent, false)
+		if g.mode == "time_attack" {
+			w.label(dst, "クリアタイム", 32, 42, mid-71, ink, false)
+			w.label(dst, formatElapsed(g.attackElapsed.Milliseconds()), 65, 42, mid-5, accent, true)
+		} else {
+			w.label(dst, "解けたキューブの数", 32, 42, mid-71, ink, false)
+			w.label(dst, fmt.Sprintf("%d 個", g.count), 76, 42, mid-5, accent, false)
+		}
 		division := "人間部門"
 		if g.assisted {
 			division = "AI部門"
@@ -402,10 +418,17 @@ func (w *window) drawMenu(dst *ebiten.Image, g game) {
 	}
 }
 
+func formatElapsed(ms int64) string {
+	return fmt.Sprintf("%d:%02d.%03d", ms/60000, ms/1000%60, ms%1000)
+}
+
 func (w *window) drawLeaderboard(dst *ebiten.Image, board *leaderboard) {
 	w.label(dst, "Leaderboard", 48, 42, 39, ink, true)
-	w.label(dst, "5分はや解きモード", 16, 44, 103, ink, false)
-	human, ai, err := board.ranked()
+	human, ai, err := board.rankedMode(w.boardMode)
+	metric := "解けた数"
+	if w.boardMode == "time_attack" {
+		metric = "クリアタイム"
+	}
 	limit := max(1, min(10, (w.height-293)/29))
 	w.boardPages = max(1, (max(len(human), len(ai))+limit-1)/limit)
 	w.boardPage = min(w.boardPage, w.boardPages-1)
@@ -421,7 +444,7 @@ func (w *window) drawLeaderboard(dst *ebiten.Image, board *leaderboard) {
 		x := column.x
 		w.label(dst, column.name, 25, x, 148, accent, false)
 		w.label(dst, "順位", 14, x, 197, ink, false)
-		w.label(dst, "解けた数", 14, x+63, 197, ink, false)
+		w.label(dst, metric, 14, x+63, 197, ink, false)
 		if len(column.records) == 0 {
 			w.label(dst, "記録はまだありません", 16, x, 229, ink, false)
 		}
@@ -430,7 +453,11 @@ func (w *window) drawLeaderboard(dst *ebiten.Image, board *leaderboard) {
 			i := rank - start
 			y := 229 + float64(i*29)
 			w.label(dst, fmt.Sprintf("%d", entry.Rank), 17, x, y, ink, true)
-			w.label(dst, fmt.Sprintf("%d 個", entry.Solved), 17, x+63, y, ink, false)
+			value := fmt.Sprintf("%d 個", entry.Solved)
+			if w.boardMode == "time_attack" {
+				value = formatElapsed(entry.ElapsedMS)
+			}
+			w.label(dst, value, 17, x+63, y, ink, false)
 		}
 	}
 	w.label(dst, fmt.Sprintf("%d / %d", w.boardPage+1, w.boardPages), 15, float64(w.width-273), float64(w.height-52), ink, true)
@@ -449,14 +476,23 @@ func (w *window) drawGame(dst *ebiten.Image, g game, now time.Time) {
 		w.label(dst, fmt.Sprintf("%d:%02d", seconds/60, seconds%60), 55, 42, 61, ink, true)
 		w.label(dst, fmt.Sprintf("%d 個成功", g.count), 19, 49, 131, ink, false)
 		successY = 157
+	} else if g.mode == "time_attack" {
+		mode = "タイムアタック"
+		clock := formatElapsed(g.elapsed(now).Milliseconds())
+		if g.attackStart.After(now) {
+			clock = fmt.Sprintf("%.0f", math.Ceil(g.attackStart.Sub(now).Seconds()))
+		}
+		w.label(dst, clock, 49, 42, 61, ink, true)
 	}
 	w.label(dst, mode, 14, 42, 42, accent, false)
 	if g.success {
 		w.label(dst, "成功", 58, 42, successY, accent, false)
 	}
 	hint := "キューブを左ドラッグ：層を回す     ／     右ドラッグ：視点を回す"
-	if !g.ready() && !g.success {
+	if g.active != nil {
 		hint = "キューブを回転中"
+	} else if g.mode == "time_attack" && !g.ready() {
+		hint = "スタートまでお待ちください"
 	}
 	face := &etext.GoTextFace{Source: w.font, Size: 15}
 	width, _ := etext.Measure(hint, face, 0)

@@ -9,7 +9,7 @@ import (
 type vector [3]int
 
 var axes = [3]vector{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
-var titleActions = []string{"free", "timed", "settings", "leaderboard"}
+var titleActions = []string{"free", "timed", "time_attack", "settings", "leaderboard"}
 
 type face struct {
 	Name  string `json:"name"`
@@ -168,6 +168,8 @@ type game struct {
 	success          bool
 	nextAt, deadline time.Time
 	pausedAt         time.Time
+	attackStart      time.Time
+	attackElapsed    time.Duration
 	count            int
 	assisted         bool
 	leaderboard      *leaderboard
@@ -209,7 +211,7 @@ func (g *game) change(action string, now time.Time) bool {
 		case "settings", "leaderboard":
 			g.screen = action
 			return true
-		case "free", "timed":
+		case "free", "timed", "time_attack":
 			g.screen, g.mode = "game", action
 			g.mix(now)
 			return true
@@ -242,6 +244,9 @@ func (g *game) advanceMix(now time.Time) {
 		g.active = &animation{move: next, Start: now.UnixMilli(), Duration: 70, mixing: true, end: now.Add(70 * time.Millisecond)}
 	} else if g.mode == "timed" && g.deadline.IsZero() {
 		g.deadline = now.Add(challengeDuration)
+	} else if g.mode == "time_attack" {
+		g.attackStart = now.Add(3 * time.Second)
+		g.nextAt = g.attackStart
 	}
 }
 
@@ -289,13 +294,26 @@ func (g *game) tick(now time.Time) {
 				g.count++
 				g.pause(now)
 				g.nextAt = now.Add(950 * time.Millisecond)
+			} else if g.success && g.mode == "time_attack" {
+				finished := now
+				if active.end.Before(now) {
+					finished = active.end
+				}
+				g.attackElapsed = max(0, finished.Sub(g.attackStart))
+				g.screen = "result"
+				g.count = 1
+				if g.leaderboard != nil {
+					g.leaderboard.add(record{Solved: 1, Mode: g.mode, ElapsedMS: g.attackElapsed.Milliseconds(), Assisted: g.assisted, RecordedAt: now})
+				}
 			}
 		}
 	}
 	if !g.nextAt.IsZero() && !now.Before(g.nextAt) {
 		g.nextAt = time.Time{}
-		g.resume(now)
-		g.mix(now)
+		if g.mode == "timed" {
+			g.resume(now)
+			g.mix(now)
+		}
 	}
 }
 
@@ -313,7 +331,7 @@ func (g *game) pause(now time.Time) {
 }
 
 func (g *game) markAssisted() {
-	if g.screen == "game" && g.mode == "timed" {
+	if g.screen == "game" && (g.mode == "timed" || g.mode == "time_attack") {
 		g.assisted = true
 	}
 }
@@ -329,7 +347,7 @@ func (g *game) cube() *faceGrid {
 type cubeState struct {
 	Scene        string    `json:"scene" jsonschema:"Legacy scene: title or game; use screen for the precise view"`
 	Screen       string    `json:"screen" jsonschema:"Current view: title, settings, leaderboard, game, or result"`
-	Mode         string    `json:"mode" jsonschema:"free or timed during a game; empty before starting"`
+	Mode         string    `json:"mode" jsonschema:"free, timed, or time_attack during a game; empty before starting"`
 	Action       []string  `json:"action" jsonschema:"Available moves during play, or title actions on the title scene"`
 	SceneActions []string  `json:"scene_actions" jsonschema:"Available change_scene actions for the current screen"`
 	Cube         *faceGrid `json:"cube" jsonschema:"Current face colors as R,L,U,D,F,B arrays, null outside play"`
@@ -340,6 +358,7 @@ type cubeState struct {
 	Count        int       `json:"count" jsonschema:"Number solved in the timed challenge"`
 	Assisted     bool      `json:"assisted" jsonschema:"This timed run used HTTP or MCP and belongs in the AI leaderboard"`
 	RemainingMS  int64     `json:"remaining_ms" jsonschema:"Time left in milliseconds in the timed challenge, otherwise zero"`
+	ElapsedMS    int64     `json:"elapsed_ms" jsonschema:"Elapsed milliseconds in time attack, frozen at success"`
 	Facelets     string    `json:"facelets,omitempty" jsonschema:"54 row-major facelets in URFDLB order; letters are relative to current center colors"`
 	Move         string    `json:"move,omitempty" jsonschema:"Move committed by this call, if any"`
 }
@@ -359,6 +378,9 @@ func (g *game) state(now time.Time) cubeState {
 	}
 	if g.mode == "timed" {
 		state.RemainingMS = g.remaining(now).Milliseconds()
+	}
+	if g.mode == "time_attack" {
+		state.ElapsedMS = g.elapsed(now).Milliseconds()
 	}
 	if state.Cube != nil {
 		state.Scene = "game"
@@ -384,6 +406,16 @@ func (grid faceGrid) facelets() string {
 		}
 	}
 	return result.String()
+}
+
+func (g *game) elapsed(now time.Time) time.Duration {
+	if g.screen == "result" {
+		return g.attackElapsed
+	}
+	if g.attackStart.IsZero() {
+		return 0
+	}
+	return max(0, now.Sub(g.attackStart))
 }
 
 func (g *game) remaining(now time.Time) time.Duration {

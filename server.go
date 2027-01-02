@@ -169,7 +169,7 @@ func (s *service) handler() http.Handler {
 		s.mu.Unlock()
 		human, ai := []record{}, []record{}
 		if board != nil {
-			human, ai, _ = board.ranked()
+			human, ai, _ = board.rankedMode(r.URL.Query().Get("mode"))
 		}
 		writeJSON(w, 200, map[string][]record{"human": human, "ai": ai})
 	})
@@ -276,7 +276,7 @@ func (s *service) waitFor(w http.ResponseWriter, r *http.Request, done func(*gam
 }
 
 func (s *service) await(ctx context.Context, done func(*game) bool) (cubeState, error) {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(15 * time.Millisecond)
 	defer ticker.Stop()
