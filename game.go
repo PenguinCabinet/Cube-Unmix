@@ -258,9 +258,6 @@ func (g *game) startMove(index int, now time.Time) *animation {
 	if !g.motion {
 		duration = 0
 	}
-	if duration > 0 {
-		g.pause(now)
-	}
 	active := &animation{move: moves[index], Start: now.UnixMilli(), Duration: duration.Milliseconds(), end: now.Add(duration)}
 	g.active = active
 	g.tick(now)
@@ -297,9 +294,13 @@ func (g *game) tick(now time.Time) {
 	}
 	if !g.nextAt.IsZero() && !now.Before(g.nextAt) {
 		g.nextAt = time.Time{}
+		g.resume(now)
 		g.mix(now)
 	}
-	if g.ready() && !g.pausedAt.IsZero() {
+}
+
+func (g *game) resume(now time.Time) {
+	if !g.pausedAt.IsZero() {
 		g.deadline = g.deadline.Add(now.Sub(g.pausedAt))
 		g.pausedAt = time.Time{}
 	}

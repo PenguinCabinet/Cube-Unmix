@@ -58,8 +58,8 @@ func TestTimedRound(t *testing.T) {
 		}
 		now = now.Add(180 * time.Millisecond)
 		g.tick(now)
-		if g.remaining(now) != remaining {
-			t.Fatal("turn animation consumed playable time")
+		if g.remaining(now) != remaining-180*time.Millisecond {
+			t.Fatal("turn animation did not count toward the time limit")
 		}
 	}
 	if !g.success || g.count != 1 || g.ready() {
@@ -71,12 +71,16 @@ func TestTimedRound(t *testing.T) {
 	if g.active == nil || !g.active.mixing {
 		t.Fatal("next timed scramble did not start")
 	}
+	if g.remaining(now) != frozen {
+		t.Fatal("success display consumed time")
+	}
 	for g.active != nil {
 		now = now.Add(70 * time.Millisecond)
 		g.tick(now)
-		if g.remaining(now) != frozen {
-			t.Fatal("success pause or next scramble consumed playable time")
-		}
+		frozen -= 70 * time.Millisecond
+	}
+	if g.remaining(now) != frozen {
+		t.Fatal("next scramble did not count toward the time limit")
 	}
 	g.tick(g.deadline)
 	if g.screen != "result" || g.count != 1 || g.ready() {
