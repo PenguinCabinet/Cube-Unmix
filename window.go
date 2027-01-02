@@ -250,7 +250,7 @@ func (w *window) Update() error {
 
 func (w *window) orbit(dx, dy float64) {
 	w.yaw -= dx
-	w.elevation = min(1.3, max(-1.3, w.elevation+dy))
+	w.elevation = math.Remainder(w.elevation+dy, 2*math.Pi)
 }
 
 func (w *window) finishDrag(g *game, drag gesture, x, y int, now time.Time) {
